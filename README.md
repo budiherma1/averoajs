@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/budiherma1/averoajs/actions/workflows/ci.yml"><img src="https://github.com/budiherma1/averoajs/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI status"></a>
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/node-%5E20.19%20%7C%7C%20%5E22.13%20%7C%7C%20%3E%3D24-339933?logo=node.js&logoColor=white" alt="Node.js ^20.19 || ^22.13 || >=24">
   <img src="https://img.shields.io/badge/express-5-000000?logo=express&logoColor=white" alt="Express 5">
@@ -23,10 +24,9 @@ in three npm packages ([`@averoa/core`](#ecosystem), [`@averoa/routes`](#ecosyst
 [`@averoa/utilities`](#ecosystem)) that the application installs as ordinary dependencies.
 
 > [!NOTE]
-> Version 2 is **ESM only** and requires **Node.js 20.19 or newer** on 20.x, 22.13 or newer on 22.x, or 24 and newer. If you are
-> coming from 1.x, read [Upgrading from 1.x](#upgrading-from-1x) first; for the changes in 2.2.0, see
-> [2.2.0](#220), [2.2.0: authentication](#220-authentication) and
-> [2.2.0: jobs and scheduling](#220-jobs-and-scheduling).
+> Version 2 is **ESM only** and requires **Node.js 20.19 or newer** on 20.x, 22.13 or newer on 22.x, or 24 and newer.
+> Updating an existing application? [Upgrading](#upgrading) lists what to change or check, including
+> [from 1.x to 2.0](#from-1x-to-20); [CHANGELOG.md](CHANGELOG.md) lists everything.
 
 ## Table of contents
 
@@ -55,7 +55,7 @@ in three npm packages ([`@averoa/core`](#ecosystem), [`@averoa/routes`](#ecosyst
 - [Observability](#observability)
 - [Docker and deployment](#docker-and-deployment)
 - [Testing and linting](#testing-and-linting)
-- [Upgrading from 1.x](#upgrading-from-1x)
+- [Upgrading](#upgrading)
 - [Ecosystem](#ecosystem)
 - [Troubleshooting](#troubleshooting)
 - [Contributing](#contributing)
@@ -91,7 +91,7 @@ structure over assembling middleware by hand for every new service.
 | Models | Objection models whose `static column` map drives migrations, faker seeders and request validation; soft delete and audit columns; hidden columns |
 | REST resources | `node averoa make:crud <tables>` generates model, migration, seeder, controller and routes |
 | Query language | Thirteen filter operators, pagination, sorting, grouping, `$select`, `$relations`, all validated against the model's columns |
-| Authentication | JWT access tokens with rotating refresh tokens (reuse detection, logout, logout everywhere), registration, email verification, password reset, rate limits, a passport-local session strategy, scrypt password hashing |
+| Authentication | JWT access tokens with rotating refresh tokens (reuse detection, logout, logout everywhere), registration, email verification, password reset and change, rate limits, a passport-local session strategy, scrypt password hashing |
 | Authorization | `Gate` abilities and model policies from `@averoa/utilities`, the `can()` route middleware and an `EnsureEmailVerified` middleware |
 | Rate limiting | A global per-IP limit on `/api`, a strict limiter on the login route, `rateLimit()` for your own routes; counters in memory or shared through Redis |
 | Sessions | MemoryStore for development, `SESSION_STORE=redis` for production and several instances |
@@ -196,7 +196,7 @@ Knex does not create the database itself.
 | `POST` | `/api/users` | `SampleController@sampleMethodModelPost` | admins only (`AuthMiddleware`, `EnsureEmailVerified`, `can('admin')`); validates the body with `Users.validation()`; on success returns `id`, names and email of every user (it does not insert) |
 | `POST` | `/api/auth/login` | `AuthController@login` | validates the body with `validate()` (`app/Validators/AuthValidator.js`), issues an access token and a refresh token; behind `LoginRateLimitMiddleware` (`429` after 5 failed attempts per IP and email in 15 minutes) |
 | `GET` | `/api/auth/me` | `AuthController@me` | behind `AuthMiddleware` |
-| `POST` | `/api/auth/register`, `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/logout-all` | `AuthController` | see [Authentication](#authentication) |
+| `POST` | `/api/auth/register`, `/api/auth/refresh`, `/api/auth/change-password`, `/api/auth/logout`, `/api/auth/logout-all` | `AuthController` | see [Authentication](#authentication) |
 | `POST` | `/api/auth/forgot-password`, `/api/auth/reset-password` | `PasswordResetController` | see [Password reset](#password-reset) |
 | `GET` `POST` | `/api/auth/verify-email`; `POST /api/auth/resend-verification` | `EmailVerificationController` | see [Email verification](#email-verification) |
 | `GET` `POST` `PUT` `DELETE` | `/api/teachers`, `/api/teachers/:id` | `TeacherController` | `router.crud('Teacher', 'teachers', ...)`; `GET` is public; `POST` needs a JWT and a verified email; `PUT` / `DELETE` need a JWT and `TeacherPolicy` (owner or admin) |
@@ -220,15 +220,18 @@ averoajs/
 │   ├── Jobs/                 background jobs (Job classes)             -> '#jobs'
 │   ├── Middleware/           route middleware, referenced by file name
 │   ├── Models/               Objection models with column definitions  -> '#models'
-│   ├── Providers/            App, Middleware, Upload and View providers -> '#providers'
+│   ├── Policies/             who may do what with a model (Gate)       -> '#app/Policies/...'
+│   ├── Providers/            App, Auth, Middleware, Upload, View       -> '#providers'
 │   ├── Repositories/         query classes                             -> '#repositories'
+│   ├── Services/             flows shared by controllers (AuthService) -> '#app/Services/...'
 │   ├── Strategies/           passport strategies                       -> '#strategies'
 │   └── Validators/           validate() middleware for non-crud routes -> '#app/Validators/...'
 ├── config/
+│   ├── auth.js               token lifetimes, throttles, sender and links of the auth emails
 │   ├── database.js           Knex configuration from DB_* variables
 │   ├── fetch.js              axios defaults for the Fetch utility from FETCH_* variables
 │   ├── mail.js               nodemailer transport from MAIL_* variables
-│   └── queue.js              AMQP URL from RABBITMQ_SERVER
+│   └── queue.js              AMQP URL and default job queue from RABBITMQ_SERVER, JOBS_QUEUE
 ├── database/
 │   ├── migrations/           Knex migrations (ESM)
 │   ├── seeds/                Knex seeders, run in file-name order
@@ -256,7 +259,6 @@ averoajs/
 │   ├── mail.js               mail worker: npm run worker:mail
 │   ├── retry-failed-jobs.js  re-queue failed jobs: npm run queue:retry
 │   └── scheduler.js          scheduler: npm run schedule:run
-│   └── mail.js               mail worker entry point: npm run worker:mail
 ├── .dockerignore             files kept out of the Docker build context (.env, node_modules, ...)
 ├── .env.example              environment template
 ├── averoa.js                 CLI entry point: node averoa <command>
@@ -388,7 +390,7 @@ All settings come from environment variables, loaded from `.env` in the applicat
 | `FRONTEND_URL` | `APP_URL` | Base of the links in the emails: `<FRONTEND_URL>/verify-email?token=...` and `<FRONTEND_URL>/reset-password?token=...`. |
 | `AUTH_RATE_LIMIT_WINDOW_MS` | `900000` | Window of the auth rate limits (15 minutes). |
 | `AUTH_RATE_LIMIT_MAX` | `10` | Requests per window, client IP and endpoint, to `register` and `forgot-password`. |
-| `AUTH_RATE_LIMIT_FAILED_MAX` | `20` | Failed requests per window, client IP and endpoint, to `refresh`, `reset-password` and `verify-email`. |
+| `AUTH_RATE_LIMIT_FAILED_MAX` | `20` | Failed requests per window, client IP and endpoint, to `refresh`, `reset-password`, `verify-email` and `change-password`. |
 | `SESSION_SECRET` | random per boot | Session cookie secret. **Required unless `NODE_ENV` is `development` or `test`.** A comma-separated list rotates secrets: the first signs, all verify. |
 | `CSRF_ENABLED` | `true` | `false`, `0`, `no` or `off` disables CSRF protection. |
 | `CORS_WHITELIST` | empty | Comma-separated allowed origins. See [CORS](#cors). Empty in `.env.example`. |
@@ -420,7 +422,6 @@ All settings come from environment variables, loaded from `.env` in the applicat
 
 Invalid values (an unknown store, `RATE_LIMIT_MAX=abc`, `0`) stop the application at startup instead of silently
 changing a limit.
-| `AVEROA_ROOT` | auto-detected | Application root. Only needed when the process starts outside the project folder. |
 
 ### Logging, request IDs and health checks
 
@@ -498,8 +499,9 @@ SMTP is the only mail transport.
 | File | Used by | Contents |
 | --- | --- | --- |
 | `config/database.js` | `DB`, Objection, the knex CLI | Default export `(process) => knexConfig`. Maps `DB_*` to a Knex config; resolves a relative SQLite `DB_NAME` against the application root; enables `dateStrings` for `mysql2`; points `migrate:make` / `seed:make` at the ESM templates in `database/stubs`. |
+| `config/auth.js` | `AuthService`, `SendWelcomeEmailJob` | Token lifetimes and throttles from `JWT_*`, `PASSWORD_RESET_*` and `EMAIL_VERIFICATION_*`, the sender from `MAIL_FROM_*`, and the `links` the auth emails point at (`FRONTEND_URL`). |
 | `config/mail.js` | `Mail`, the mail worker | nodemailer SMTP transport options from `MAIL_*`. Add a `queue` key to change the default mail queue. |
-| `config/queue.js` | `Queue` | `{ amqp }` from `RABBITMQ_SERVER`. A `heartbeat` key (seconds, default 5) is also accepted. |
+| `config/queue.js` | `Queue`, jobs | `{ amqp, jobsQueue }` from `RABBITMQ_SERVER` and `JOBS_QUEUE`. A `heartbeat` key (seconds, default 5) is also accepted. |
 | `config/fetch.js` | `Fetch` | axios defaults: `baseURL` from `FETCH_BASE_URL`, `timeout` from `FETCH_TIMEOUT` (default 10 s), no body size limits. Commented examples show `maxContentLength`, `auth` and `proxy`. |
 
 Each file may export an object or a function that receives `process`. Config files must not import the root
@@ -611,6 +613,8 @@ export default new AdminMiddleware();
 | File | Purpose |
 | --- | --- |
 | `AuthMiddleware.js` | Requires a valid JWT (`JwtStrategy`); sets `req.user` or answers `401`. |
+| `EnsureEmailVerified.js` | After `AuthMiddleware`: `403` for a user whose email address is not verified. See [Email verification](#email-verification). |
+| `AuthRateLimitMiddleware.js` | Rate limits of the other auth endpoints. See [Rate limits](#rate-limits). |
 | `LoginMiddleware.js` | Runs `LocalStrategy` for a session login form. Not mounted on any route. |
 | `LoginRateLimitMiddleware.js` | Brute-force protection for `POST /api/auth/login`: `429` after repeated failed logins. See [Rate limiting](#rate-limiting). |
 | `UploadImageMiddleware.js` | Accepts one image in the `image` field, for custom controllers and `upload` columns. See [File uploads](#file-uploads). |
@@ -653,12 +657,15 @@ boilerplate registers `testVariable`, `sayHello()` and `menu`.
 
 **`UploadProvider`** stores uploaded files. See [File uploads](#file-uploads).
 
+**`AuthProvider`** registers model policies (`policies()`) and abilities (`abilities(gate)`). See
+[Authorization](#authorization).
+
 ### Repositories, helpers, jobs and strategies
 
 | Folder | Import | Shipped files |
 | --- | --- | --- |
-| `app/Repositories` | `#repositories` | `UserRepository` (`findActiveById`, `findActiveByEmail`, `findByCredentials`), `ExampleRepository` (sample) |
-| `app/Helpers` | `#helpers` | `PasswordHelper` (`hash`, `hashSync`, `verify`, `isHash`), `ExampleHelper` (sample) |
+| `app/Repositories` | `#repositories` | `UserRepository` (`findActiveById`, `findActiveByEmail`, `findByCredentials`, ...), `RefreshTokenRepository` and `UserTokenRepository` (hashed auth tokens), `ExampleRepository` (sample) |
+| `app/Helpers` | `#helpers` | `PasswordHelper` (`hash`, `hashSync`, `verify`, `isHash`), `TokenHelper` (`random`, `hash`, `looksValid`, `parseDuration`, `fromDb`), `ExampleHelper` (sample) |
 | `app/Jobs` | `#jobs` | `SendWelcomeEmailJob`, `PruneSoftDeletedJob` (background jobs, see [Jobs and scheduling](#jobs-and-scheduling)), `EmailSubscriberJob` (mail worker), `GenerateAppTokenJob` (`npm run generate:token`) |
 | `app/Strategies` | `#strategies` | `JwtStrategy`, `LocalStrategy` |
 
@@ -1017,6 +1024,7 @@ claims) are rejected, so clients log in again once.
 | `POST /api/auth/login` | `{ email, password }` | `200` token pair; `401` invalid email or password; `422` missing field |
 | `POST /api/auth/register` | `{ first_name, last_name?, email, password, address? }` | `201 { user, ...token pair }` and a verification email; `422` invalid field or email already registered |
 | `POST /api/auth/refresh` | `{ refresh_token }` | `200` a new token pair, the presented refresh token is revoked; `401` unknown, expired, revoked or reused token |
+| `POST /api/auth/change-password` | `{ current_password, password }`, JWT | `200` a new token pair for this client, every other session ends; `422` wrong current password or invalid new one. See [Password change](#password-change) |
 | `POST /api/auth/logout` | none, JWT | `200`; ends this session (its refresh tokens and access tokens) |
 | `POST /api/auth/logout-all` | none, JWT | `200`; ends every session of the user |
 | `GET /api/auth/me` | none, JWT | `200` the user |
@@ -1031,8 +1039,9 @@ live refresh token, so logging out takes effect at once rather than when the acc
   attacker), so the whole family is revoked: both must log in again. Two concurrent refreshes with the same token are
   handled the same way, so clients must refresh from one place: share the refresh in a single promise (or a lock)
   across browser tabs and retries, or the user is signed out.
-- **Logout everywhere.** `logout-all` and a password reset increment `token_version` and revoke every refresh token.
-  Call `AuthService.invalidateSessions(userId)` after changing a password or an email address in your own code.
+- **Logout everywhere.** `logout-all`, a password reset and a password change increment `token_version` and revoke every
+  refresh token. That ends the user's API sessions and their [cookie sessions](#sessions-for-server-rendered-pages).
+  Call `AuthService.invalidateSessions(userId)` after changing an email address or a role in your own code.
 - **Storage.** Refresh tokens and the reset / verification tokens are 256-bit random values; only their SHA-256 hash
   is stored (`refresh_tokens`, `user_tokens`), so a database leak does not reveal usable tokens. Lookups go through the
   hash, so no token is ever compared in application code. `app/Console/Kernel.js` deletes expired rows daily at 03:30
@@ -1079,16 +1088,39 @@ router.post('/', 'TeacherController@create', ['AuthMiddleware', 'EnsureEmailVeri
 response is sent, so neither the body nor the response time depends on the address. At most one link per account is
 sent per `PASSWORD_RESET_THROTTLE`, and a new link replaces the previous one. The link
 (`<FRONTEND_URL>/reset-password?token=...`, template `resources/views/emails/reset-password.edge`) is single use and
-expires after `PASSWORD_RESET_TTL`. A successful reset signs the user out of every session.
+expires after `PASSWORD_RESET_TTL`. A successful reset signs the user out of every session, in the API and in browsers.
 
 Registration does tell whether an address is taken (`422`, `email is already registered`); it is rate limited like
 `forgot-password`.
 
+### Password change
+
+A signed-in user changes their password with the current one:
+
+```bash
+curl -X POST http://localhost:8888/api/auth/change-password \
+  -H 'authorization: Bearer eyJ...' -H 'content-type: application/json' \
+  -d '{"current_password":"password","password":"a brand new password"}'
+# {"status":true,"message":"Your password has been changed.","data":{"token":"eyJ...","refresh_token":"...",...}}
+```
+
+Every session of the user ends, including the one that made the request, and pending reset links stop working. The
+answer carries a new token pair, so the client that made the change replaces its tokens and stays signed in. A wrong
+current password answers `422` with `column: 'current_password'`.
+
+In server-rendered pages call the same service and start the cookie session again:
+
+```js
+const result = await AuthService.changePassword(req.user, req.body.current_password, req.body.password);
+if (result.status === false) return res.status(result.statusCode).json({ status: false, data: result.data });
+return req.login(result.data, (err) => (err ? next(err) : res.redirect('/profile')));
+```
+
 ### Rate limits
 
-`AuthRateLimitMiddleware` limits the public authentication endpoints per client IP (`req.ip`, which follows
+`AuthRateLimitMiddleware` limits the other authentication endpoints per client IP (`req.ip`, which follows
 `TRUST_PROXY`) and endpoint. `register` and `forgot-password` count every request (`AUTH_RATE_LIMIT_MAX`), because
-they create rows or send email; `refresh`, `reset-password` and `verify-email` count only failed requests
+they create rows or send email; `refresh`, `reset-password`, `verify-email` and `change-password` count only failed requests
 (`AUTH_RATE_LIMIT_FAILED_MAX`), so normal refreshes are never blocked. Over the limit they answer `429` with
 `Retry-After`. The limiter runs before `validate()`, so malformed requests count too. The counters live in the
 `RATE_LIMIT_STORE` store like the login limiter's: in memory per process, or shared by every instance with Redis
@@ -1123,11 +1155,11 @@ if (await Gate.allows(req.user, 'changeOwner', Teacher)) { /* ... */ }
 | `routes/auth.js` | The auth routes and their rate limits, mounted by `routes/api.js` |
 | `routes/api.js` | The Teacher example routes with `EnsureEmailVerified` and `can()` |
 | `app/Controllers/AuthController.js`, `PasswordResetController.js`, `EmailVerificationController.js` | HTTP layer of the flows |
-| `app/Services/AuthService.js` | The flows: tokens, rotation, logout, registration, verification, reset, emails |
+| `app/Services/AuthService.js` | The flows: tokens, rotation, logout, registration, verification, password reset and change, emails |
 | `app/Repositories/RefreshTokenRepository.js`, `UserTokenRepository.js` | Hashed token storage |
 | `app/Strategies/JwtStrategy.js` | Verifies the bearer token, its token version and session; sets `req.user` and `req.auth` (the claims) |
 | `app/Middleware/AuthMiddleware.js`, `EnsureEmailVerified.js` | Authentication, verified email |
-| `app/Middleware/LoginRateLimitMiddleware.js`, `AuthRateLimitMiddleware.js` | Brute-force protection on login; rate limits on the other public auth endpoints |
+| `app/Middleware/LoginRateLimitMiddleware.js`, `AuthRateLimitMiddleware.js` | Brute-force protection on login; rate limits on the other auth endpoints |
 | `app/Validators/AuthValidator.js` | `validate()` rules of the auth request bodies (also used for the OpenAPI document) |
 | `app/Helpers/TokenHelper.js`, `PasswordHelper.js` | Random tokens, SHA-256, durations; scrypt hashing |
 | `app/Repositories/UserRepository.js` | User lookup and password check; unknown emails are checked against a dummy hash so that response time does not reveal which accounts exist |
@@ -1141,7 +1173,8 @@ To protect any route, declare it inside `router.middleware(['AuthMiddleware'], (
 ### Sessions for server-rendered pages
 
 `LocalStrategy` is a passport-local strategy that reads `email` and `password`, verifies the password and stores only
-the user id in the session. `LoginMiddleware` runs it. The boilerplate does not mount it; a minimal login route looks
+the user id and `token_version` in the session. Every request compares that version with the user's, so `logout-all`, a
+password reset or a password change also signs the user out of every browser. `LoginMiddleware` runs the strategy. The boilerplate does not mount it; a minimal login route looks
 like this:
 
 ```js
@@ -1443,7 +1476,7 @@ services:
     deploy:
       replicas: 1                  # never more than one
   rabbitmq:
-    image: rabbitmq:3-management
+    image: rabbitmq:4.3.7-management-alpine   # the version compose.yaml runs
 ```
 
 Start the processes with `node` (as above) rather than `npm run`, so `SIGTERM` reaches Node directly. With a process
@@ -1732,7 +1765,7 @@ Long or reused queries belong in `app/Repositories` (`node averoa make:repositor
 | CORS | Whitelist-based, see below. |
 | Bodies | JSON and urlencoded bodies are limited to `BODY_LIMIT`. |
 | Uploads | Size and count limits; sanitised file names that cannot leave `storages/upload`; sandboxed serving. See [File uploads](#file-uploads). |
-| Passwords | scrypt (N=16384, r=8, p=1) with a random salt, compared in constant time. |
+| Passwords | scrypt (N=16384, r=8, p=1) with a random salt, compared in constant time. Changing or resetting one ends every API and cookie session of the user. |
 | Query filters | Column names are validated against the model; values are bound parameters; database error messages are not returned to clients. |
 | Errors | No stack traces and no 5xx details unless `NODE_ENV` is `development` or `test`. |
 
@@ -1834,7 +1867,7 @@ default with `SESSION_STORE=redis`), otherwise each instance counts on its own a
       period longer than `SHUTDOWN_DELAY + SHUTDOWN_TIMEOUT`.
 - [ ] `TRUST_REQUEST_ID=true` only when your proxy sets or overwrites `X-Request-Id`; leave it unset when the proxy
       passes the client's header through (nginx and AWS ALB do by default).
-      without `--omit=optional`).
+- [ ] With `UPLOAD_DRIVER=s3`: the `S3_*` settings set and dependencies installed without `--omit=optional`.
 - [ ] Started with `npm start` (`node server.js`) under a process manager or container runtime, not `npm run dev`.
       On `SIGTERM` `/ready` answers `503`, then (after `SHUTDOWN_DELAY`) the server stops accepting connections, calls
       `AppProvider.shutdown()`, closes the database, queue and Redis connections, and exits; after `SHUTDOWN_TIMEOUT` ms it
@@ -2004,6 +2037,8 @@ spec:
 | `minio-setup` | `pgsty/minio` | none | one-shot: creates the `S3_BUCKET` bucket (default `averoa`) and makes it publicly readable |
 | `mailpit` | `axllent/mailpit` | `FORWARD_MAILPIT_PORT` (1025), `FORWARD_MAILPIT_DASHBOARD_PORT` (8025) | catches every mail the app sends; inbox at <http://localhost:8025> |
 | `mail-worker` | same as `app` | none | `node workers/mail.js`; only with `--profile workers` |
+| `job-worker` | same as `app` | none | `node workers/jobs.js`: runs the jobs of `app/Jobs`; only with `--profile workers` |
+| `scheduler` | same as `app` | none | `node workers/scheduler.js`: the schedule of `app/Console/Kernel.js`; only with `--profile workers` |
 
 The containers read `.env` and override the host names in it, so `DB_HOST`, `RABBITMQ_SERVER`, `MAIL_HOST` and the
 `S3_*` variables point at the services above. The official `minio/minio` images are no longer published; `pgsty/minio`
@@ -2023,7 +2058,8 @@ curl http://localhost:8888/api
 | Logs | `docker compose logs -f app` |
 | Any npm script in the container | `docker compose run --rm app npm run <script>` |
 | Generate a secret without Node.js on the host | `docker compose run --rm --no-deps app npm run -s generate:token` |
-| Start the mail worker too | `docker compose --profile workers up -d` |
+| Start the mail worker, job worker and scheduler too | `docker compose --profile workers up -d` |
+| Run three job workers | `docker compose --profile workers up -d --scale job-worker=3` (never scale `scheduler`) |
 | Store uploads in MinIO | set `UPLOAD_DRIVER=s3` in `.env`, then `docker compose up -d` |
 | Rebuild after changing `package.json` | `docker compose up --build -d --renew-anon-volumes` |
 | Stop | `docker compose down` (add `-v` to delete the MySQL, RabbitMQ, Redis and MinIO volumes) |
@@ -2079,7 +2115,7 @@ npm test
 | `tests/rate-limit.test.js` | The login limiter (`429` after 5 failures per IP and email, separate counters per account and IP, case-insensitive emails, successes not counted, the per-IP limit) and the global `/api` limiter headers |
 | `tests/observability.test.js` | `/health` and `/ready` on the real app, the `X-Request-Id` header, `requestId` in error responses, and the `AppProvider.health()` hook |
 | `tests/jobs.test.js` | `SendWelcomeEmailJob` and `PruneSoftDeletedJob` with `dispatchSync()` on SQLite, job discovery and the `app/Console/Kernel.js` schedule. With `RABBITMQ_TEST_SERVER` set (for example `amqp://guest:guest@127.0.0.1:5672`), it also runs `workers/jobs.js`, `workers/scheduler.js` and `workers/retry-failed-jobs.js` against that RabbitMQ; otherwise that part is skipped |
-| `tests/auth.test.js` | Registration, login, refresh token rotation and reuse detection, logout, password reset, email verification and rate limits over HTTP, with mail recorded by `fakeMail()` |
+| `tests/auth.test.js` | Registration, login, refresh token rotation and reuse detection, logout, password reset and change, email verification and rate limits over HTTP, with mail recorded by `fakeMail()`; cookie sessions ending with the token version |
 | `tests/auth-unit.test.js` | `TokenHelper` and `EnsureEmailVerified` |
 | `tests/unit.test.js` | `PasswordHelper`, `UploadProvider` path sanitising (in a temporary app root), `UploadImageMiddleware` (`req.file`, `req.dataFiles` for `upload` columns, `422` / `400` errors) and the `TOKEN_SECRET` check |
 | `tests/upload-s3.test.js` | `UPLOAD_DRIVER` selection and the `s3` driver against a mocked SDK: keys, client settings, `Content-Type` / `Content-Disposition`, replacing and removing objects, `url()`, configuration errors and the missing-SDK error |
@@ -2171,7 +2207,23 @@ npm run lint
 npm run lint:fix   # apply automatic fixes
 ```
 
-## Upgrading from 1.x
+## Upgrading
+
+Newest first. Each part lists what an existing application has to change or check; releases that are not listed need
+nothing.
+
+### Unreleased
+
+- **Cookie sessions end with the password.** Sessions started by `LocalStrategy` now carry `token_version`, so
+  `logout-all`, password resets and password changes sign the user out of every browser too; before, they only ended the
+  API sessions. Existing sessions keep working until that version changes. Copy `app/Strategies/LocalStrategy.js`. If
+  your own code calls `invalidateSessions()` or `updatePasswordHash()` for the signed-in user of a page, call
+  `req.login()` with the updated user afterwards to keep that browser signed in.
+- **`POST /api/auth/change-password`.** To add it, copy the route, `AuthController#changePassword`,
+  `AuthService#changePassword` and `AuthValidator#changePassword`. No migration is needed.
+- **Update `mysql2` and `axios`.** `mysql2` 3.24.6 and older has an SQL injection advisory
+  ([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)). Run
+  `npm install mysql2@^3.27.0 && npm audit fix`.
 
 ### 2.2.0
 
@@ -2287,10 +2339,11 @@ The complete list of breaking changes is in each package's changelog:
 
 | Package | Version | Description | Links |
 | --- | --- | --- | --- |
-| averoajs | 2.2.2 | This application boilerplate (not published to npm) | [GitHub](https://github.com/budiherma1/averoajs) |
-| `@averoa/core` | 2.1.1 | Builds the Express app (security, sessions, CSRF, CORS, views, routes, errors, shutdown), the knexfile and the `averoa` CLI | [GitHub](https://github.com/budiherma1/AveroaCore) · [npm](https://www.npmjs.com/package/@averoa/core) |
-| `@averoa/routes` | 3.1.0 | Laravel-style router: `'Controller@method'`, scopes, `*Form` routes, `crud()` hooks | [GitHub](https://github.com/budiherma1/AveroaRoute) · [npm](https://www.npmjs.com/package/@averoa/routes) |
-| `@averoa/utilities` | 2.1.1 | Model, Crud, FilterSearch, DB, Mail, Queue, mail worker, View, Log, Fetch, Validator | [GitHub](https://github.com/budiherma1/AveroaUtilities) · [npm](https://www.npmjs.com/package/@averoa/utilities) |
+| averoajs | [![tag](https://img.shields.io/github/v/tag/budiherma1/averoajs?label=)](https://github.com/budiherma1/averoajs/tags) | This application boilerplate (not published to npm) | [GitHub](https://github.com/budiherma1/averoajs) |
+| `create-averoa` | [![npm](https://img.shields.io/npm/v/create-averoa?label=)](https://www.npmjs.com/package/create-averoa) | `npm create averoa`: a new application from this boilerplate or a starter | [GitHub](https://github.com/budiherma1/create-averoa) · [npm](https://www.npmjs.com/package/create-averoa) |
+| `@averoa/core` | [![npm](https://img.shields.io/npm/v/@averoa/core?label=)](https://www.npmjs.com/package/@averoa/core) | Builds the Express app (security, sessions, CSRF, CORS, views, routes, errors, shutdown), the knexfile and the `averoa` CLI | [GitHub](https://github.com/budiherma1/AveroaCore) · [npm](https://www.npmjs.com/package/@averoa/core) |
+| `@averoa/routes` | [![npm](https://img.shields.io/npm/v/@averoa/routes?label=)](https://www.npmjs.com/package/@averoa/routes) | Laravel-style router: `'Controller@method'`, scopes, `*Form` routes, `crud()` hooks | [GitHub](https://github.com/budiherma1/AveroaRoute) · [npm](https://www.npmjs.com/package/@averoa/routes) |
+| `@averoa/utilities` | [![npm](https://img.shields.io/npm/v/@averoa/utilities?label=)](https://www.npmjs.com/package/@averoa/utilities) | Model, Crud, FilterSearch, Gate, validate, DB, Mail, Queue, jobs, scheduler and workers, View, Log, Fetch | [GitHub](https://github.com/budiherma1/AveroaUtilities) · [npm](https://www.npmjs.com/package/@averoa/utilities) |
 | `@averoa/models`, `providers`, `repositories`, `helpers`, `jobs` | 1.0.3 | 1.x re-export packages, superseded by the `#` subpath imports | [models](https://www.npmjs.com/package/@averoa/models) · [providers](https://www.npmjs.com/package/@averoa/providers) · [repositories](https://www.npmjs.com/package/@averoa/repositories) · [helpers](https://www.npmjs.com/package/@averoa/helpers) · [jobs](https://www.npmjs.com/package/@averoa/jobs) |
 
 ## Troubleshooting
@@ -2306,6 +2359,10 @@ restart.
 `<input type="hidden" name="_csrf" value="{{ csrfToken }}">` to the form. For multipart forms and AJAX requests, send
 the token in the `x-csrf-token` header. After a session login, fetch the token again, because the session was
 regenerated.
+
+**A browser is signed out after a password change.** Changing a password ends every session, including the current one.
+Call `req.login()` with the user `AuthService.changePassword()` returns (see [Password change](#password-change)); API
+clients must store the token pair in the answer.
 
 **Cross-origin requests get `403`.** A non-empty `CORS_WHITELIST` is enforced in every environment. Add your front
 end's origin, or leave it empty for local work.
