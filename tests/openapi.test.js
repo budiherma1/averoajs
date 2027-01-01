@@ -43,6 +43,9 @@ test('auth endpoints: login body from validate(), me behind the bearer scheme', 
   assert.equal(login.security, undefined);
 
   assert.deepEqual(doc.paths['/api/auth/me'].get.security, [{ bearerAuth: [] }]);
+  const change = doc.paths['/api/auth/change-password'].post;
+  assert.deepEqual(change.security, [{ bearerAuth: [] }]);
+  assert.deepEqual(change.requestBody.content['application/json'].schema.required, ['current_password', 'password']);
   assert.equal(doc.components.securitySchemes.bearerAuth.scheme, 'bearer');
 });
 

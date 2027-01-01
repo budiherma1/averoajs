@@ -61,6 +61,14 @@ class AuthValidator {
   /** POST /api/auth/reset-password */
   resetPassword = validate({ body: { token, password } });
 
+  /** POST /api/auth/change-password */
+  changePassword = validate({
+    body: {
+      current_password: text('current_password', { description: 'The current password', max: 128 }),
+      password,
+    },
+  });
+
   /** POST /api/auth/refresh */
   refresh = validate({ body: { refresh_token: text('refresh_token', { max: 128 }) } });
 

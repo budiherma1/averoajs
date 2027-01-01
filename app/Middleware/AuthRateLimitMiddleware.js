@@ -1,14 +1,14 @@
 import { rateLimit, ipKeyGenerator } from '@averoa/core';
 
-// Rate limits for the public authentication endpoints (routes/api.js):
+// Rate limits for the authentication endpoints (routes/auth.js):
 //
 //   - AuthRateLimit.strict: register, forgot-password. Every request counts, per
 //     client IP and endpoint: AUTH_RATE_LIMIT_MAX (default 10) per window. These endpoints send
 //     email or create rows, so they are the cheapest to abuse.
-//   - AuthRateLimit.failures: refresh, reset-password, verify-email. Only failed
+//   - AuthRateLimit.failures: refresh, reset-password, verify-email, change-password. Only failed
 //     requests (status >= 400) count, per client IP and endpoint: AUTH_RATE_LIMIT_FAILED_MAX
 //     (default 20) per window, so clients that refresh normally are never blocked
-//     while token guessing is.
+//     while guessing tokens (or the current password with a stolen access token) is.
 //
 // The window is AUTH_RATE_LIMIT_WINDOW_MS (default 900000 = 15 minutes). Over the
 // limit the answer is 429 with Retry-After and RateLimit headers (core's rate-limit

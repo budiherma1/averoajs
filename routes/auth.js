@@ -72,6 +72,9 @@ export default function auth(router) {
   router.middleware(['AuthMiddleware'], () => {
     router.post('/auth/logout', 'AuthController@logout').doc({ summary: 'End this session', tags });
     router.post('/auth/logout-all', 'AuthController@logoutAll').doc({ summary: 'End every session of the user', tags });
+    router.post('/auth/change-password', 'AuthController@changePassword', [...failures, AuthValidator.changePassword]).doc({
+      summary: 'Change the password', description: 'Ends every session of the user and answers a new token pair for this client.', tags, responses: { 200: 'Password changed, with a new token pair', 422: 'Wrong current password or invalid new one', 429: 'Too many failed attempts' },
+    });
     // per-user throttle in AuthService: 429 + Retry-After when the last link is too recent
     router.post('/auth/resend-verification', 'EmailVerificationController@resend').doc({
       summary: 'Send the verification email again', tags, responses: { 200: 'Sent (or already verified)', 429: 'Last link sent too recently' },

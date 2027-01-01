@@ -1,7 +1,5 @@
-import { DB } from '@averoa/utilities';
 import { Users } from '#models';
-import { PasswordHelper } from '#helpers';
-import { RefreshTokenRepository, UserRepository } from '#repositories';
+import AuthService from '#app/Services/AuthService.js';
 
 // fixed messages for ?status=...: nothing from the query string is shown as is
 const STATUS = {
@@ -44,30 +42,24 @@ class ProfileController {
   }
 
   /**
-   * POST /dashboard/password: needs the current password. Every API token of the
-   * user stops working (token_version + 1, refresh tokens revoked); this session stays.
+   * POST /dashboard/password: needs the current password. Every other session of the user
+   * ends, in browsers and in the API (AuthService.changePassword); this one is started again.
    */
-  async password(req, res) {
+  async password(req, res, next) {
     const current = field(req.body, 'current_password');
-    const next = field(req.body, 'new_password');
+    const password = field(req.body, 'new_password');
     const values = { first_name: req.user.first_name, last_name: req.user.last_name ?? '' };
     const fail = (errors) => res.status(422).render('dashboard/profile', {
       title: 'Profile', status: null, values, errors,
     });
 
-    if (!(await UserRepository.findByCredentials(req.user.email, current))) {
-      return fail({ current_password: 'is not correct' });
+    if (password !== field(req.body, 'new_password_confirmation')) return fail({ new_password: 'does not match the confirmation' });
+    const result = await AuthService.changePassword(req.user, current, password);
+    if (result.status === false) {
+      const name = result.data.column === 'password' ? 'new_password' : result.data.column;
+      return fail({ [name]: messageOf(result) });
     }
-    const validation = Users.validation({ password: next }, 'update');
-    if (validation?.status === false) return fail({ new_password: messageOf(validation) });
-    if (next !== field(req.body, 'new_password_confirmation')) return fail({ new_password: 'does not match the confirmation' });
-
-    const hash = await PasswordHelper.hash(next);
-    await DB.transaction(async (trx) => {
-      await UserRepository.updatePasswordHash(req.user.id, hash, trx);
-      await RefreshTokenRepository.revokeAllForUser(req.user.id, 'password_change', trx);
-    });
-    return res.redirect('/dashboard/profile?status=password');
+    return req.login(result.data, (err) => (err ? next(err) : res.redirect('/dashboard/profile?status=password')));
   }
 }
 

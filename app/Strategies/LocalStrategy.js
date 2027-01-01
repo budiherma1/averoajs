@@ -18,13 +18,19 @@ class LocalStrategy {
       }
     }));
 
-    // only the id goes into the session
-    passport.serializeUser((user, done) => done(null, user.id));
+    // only the id and the token version go into the session
+    passport.serializeUser((user, done) => done(null, {
+      id: user.id, tv: Number(user.token_version ?? 0),
+    }));
 
-    passport.deserializeUser(async (id, done) => {
+    // logout-all, password resets and password changes increment users.token_version, which
+    // ends the cookie sessions started before, like the access tokens (JwtStrategy). Sessions
+    // stored by 2.5.0 and older hold the bare id: they count as version 0.
+    passport.deserializeUser(async (stored, done) => {
       try {
+        const { id, tv } = typeof stored === 'object' && stored !== null ? stored : { id: stored, tv: 0 };
         const user = await UserRepository.findActiveById(id);
-        return done(null, user || false);
+        return done(null, user && Number(user.token_version ?? 0) === tv ? user : false);
       } catch (err) {
         return done(err);
       }
