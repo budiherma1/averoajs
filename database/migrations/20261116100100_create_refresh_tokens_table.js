@@ -12,7 +12,8 @@ export async function up(knex) {
     table.string('token_hash', 64).notNullable().unique();
     table.datetime('expires_at').notNullable();
     table.datetime('revoked_at').nullable();
-    // rotated | logout | logout_all | reuse_detected | password_reset
+    // rotated | logout | logout_all | reuse_detected | password_reset | password_change |
+    // user_inactive
     table.string('revoked_reason', 30).nullable();
     table.datetime('created_at').notNullable().defaultTo(knex.fn.now());
     table.index(['family']);

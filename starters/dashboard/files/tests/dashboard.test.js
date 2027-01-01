@@ -128,6 +128,7 @@ describe('dashboard', () => {
     assert.equal(api.status, 200, api.text);
 
     const page = await signedIn(DEMO);
+    const otherDevice = await signedIn(DEMO);
     const csrf = csrfOf((await page('GET', '/dashboard/profile')).text);
     const change = (fields) => page('POST', '/dashboard/password', { _csrf: csrf, ...fields });
 
@@ -138,6 +139,7 @@ describe('dashboard', () => {
     const ok = await change({ current_password: 'password', new_password: 'new password 1', new_password_confirmation: 'new password 1' });
     assert.equal(ok.location, '/dashboard/profile?status=password');
     assert.equal((await page('GET', '/dashboard')).status, 200, 'this session stays signed in');
+    assert.equal((await otherDevice('GET', '/dashboard')).location, '/login', 'other browsers are signed out');
     assert.equal((await app.http('GET', '/api/auth/me', { token: api.body.data.token })).status, 401, 'old API token revoked');
     assert.equal((await app.http('POST', '/api/auth/refresh', { body: { refresh_token: api.body.data.refresh_token } })).status, 401);
     await signedIn({ email: DEMO.email, password: 'new password 1' });

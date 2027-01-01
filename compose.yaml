@@ -4,7 +4,7 @@
 #   cp .env.example .env                 # then set TOKEN_SECRET
 #   docker compose up --build            # http://localhost:8888
 #   docker compose run --rm app npm run migrate:up
-#   docker compose --profile workers up  # also start the mail worker
+#   docker compose --profile workers up  # also start the mail worker, job worker and scheduler
 #   docker compose down                  # add -v to delete the data volumes
 #
 # App settings come from .env; the service host names below override the ones
@@ -17,6 +17,8 @@ x-app: &app
     target: development
   image: averoajs-dev
   init: true
+  # longer than SHUTDOWN_TIMEOUT (10 s by default), so a graceful shutdown can finish
+  stop_grace_period: 15s
   env_file: .env
   environment:
     DB_CLIENT: mysql2
@@ -74,6 +76,26 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+
+  # runs the jobs of app/Jobs; more of them: docker compose --profile workers up --scale job-worker=3
+  job-worker:
+    <<: *app
+    profiles: [workers]
+    command: ["node", "workers/jobs.js"]
+    depends_on: &worker-services
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  # the schedule of app/Console/Kernel.js: never more than one
+  scheduler:
+    <<: *app
+    profiles: [workers]
+    command: ["node", "workers/scheduler.js"]
+    depends_on: *worker-services
 
   mysql:
     image: mysql:8.4.11
@@ -165,9 +187,6 @@ services:
     ports:
       - 127.0.0.1:${FORWARD_MAILPIT_PORT:-1025}:1025
       - 127.0.0.1:${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025
-
-  # A queue/jobs worker runs the same way as mail-worker: copy that service,
-  # change `command` to your worker script and keep `profiles: [workers]`.
 
 volumes:
   mysql-data:

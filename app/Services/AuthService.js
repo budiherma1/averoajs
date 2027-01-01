@@ -147,8 +147,9 @@ class AuthService {
   }
 
   /**
-   * Invalidates every access token (token_version + 1) and refresh token of a
-   * user. Call it after changing a password or an email address in your own code.
+   * Invalidates every access token and cookie session (token_version + 1) and every
+   * refresh token of a user. Call it after changing an email address or a role in your
+   * own code; changePassword() and resetPassword() already do the same.
    */
   invalidateSessions(userId, reason = 'logout_all') {
     return DB.transaction(async (trx) => {
@@ -305,6 +306,32 @@ class AuthService {
     });
     if (!used) return fail(400, INVALID_RESET);
     return { status: true, message: 'Your password has been reset. Please sign in with your new password.' };
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Password change                                                         */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Changes the password of a signed-in user, who must give the current one. Ends every
+   * session of the user (token_version + 1, refresh tokens revoked) and voids pending reset
+   * links. `data` is the updated user: start a new session with it (issueTokens() for the
+   * API, req.login() for pages) to keep the client that made the change signed in.
+   */
+  async changePassword(user, currentPassword, password) {
+    if (!(await PasswordHelper.verify(currentPassword, user.password))) {
+      return invalidField('current_password', ['is not correct']);
+    }
+    const validation = Users.validation({ password }, 'update');
+    if (validation?.status === false) return { ...validation, statusCode: 422 };
+
+    const hash = await PasswordHelper.hash(password);
+    await DB.transaction(async (trx) => {
+      await UserRepository.updatePasswordHash(user.id, hash, trx);
+      await RefreshTokenRepository.revokeAllForUser(user.id, 'password_change', trx);
+      await UserTokenRepository.deleteUnused(user.id, TOKEN_TYPES.PASSWORD_RESET, trx);
+    });
+    return { status: true, data: await UserRepository.findActiveById(user.id) };
   }
 
   /* ---------------------------------------------------------------------- */

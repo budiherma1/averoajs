@@ -7,6 +7,7 @@ import {
 } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
+import passport from 'passport';
 import { testApp, fakeMail } from '@averoa/core/testing.js';
 import { setTestEnv } from './helpers.js';
 
@@ -515,7 +516,89 @@ describe('password reset', () => {
   });
 });
 
-describe('rate limits on the public auth endpoints', () => {
+describe('POST /api/auth/change-password', () => {
+  const change = (token, body) => http('POST', '/api/auth/change-password', { token, body });
+
+  test('changes the password, keeps this client signed in and ends every other session', async () => {
+    const user = await register('change');
+    const other = await login(user);
+
+    const res = await change(user.data.token, { current_password: user.password, password: 'a brand new password' });
+    assert.equal(res.status, 200, res.text);
+    const fresh = res.body.data;
+    assert.equal((await http('GET', '/api/auth/me', { token: fresh.token })).status, 200, 'the new pair works');
+    assert.equal((await http('POST', '/api/auth/refresh', { body: { refresh_token: fresh.refresh_token } })).status, 200);
+
+    for (const session of [user.data, other]) {
+      assert.equal((await http('GET', '/api/auth/me', { token: session.token })).status, 401);
+    }
+    const rows = await DB('refresh_tokens').where('revoked_reason', 'password_change');
+    assert.equal(rows.length, 2, 'both old refresh tokens are revoked');
+
+    assert.equal((await http('POST', '/api/auth/login', { body: { email: user.email, password: user.password } })).status, 401);
+    await login({ email: user.email, password: 'a brand new password' });
+  });
+
+  test('a pending reset link stops working', async () => {
+    const user = await register('changereset');
+    const sent = mailer.sent.length;
+    await http('POST', '/api/auth/forgot-password', { body: { email: user.email } });
+    const [mail] = await newMail(sent, user.email);
+
+    assert.equal((await change(user.data.token, { current_password: user.password, password: 'a brand new password' })).status, 200);
+    const res = await http('POST', '/api/auth/reset-password', { body: { token: tokenFromMail(mail), password: 'from the old link' } });
+    assert.equal(res.status, 400, res.text);
+  });
+
+  test('a wrong current password or an invalid new one changes nothing', async () => {
+    const user = await register('changebad');
+    const { token } = user.data;
+    const wrong = await change(token, { current_password: 'not my password', password: 'a brand new password' });
+    assert.equal(wrong.status, 422, wrong.text);
+    assert.deepEqual(wrong.body, { status: false, data: { column: 'current_password', message: ['is not correct'] } });
+
+    const short = await change(token, { current_password: user.password, password: 'short' });
+    assert.equal(short.status, 422);
+    assert.equal(short.body.data.column, 'password');
+    assert.equal((await change(token, { password: 'a brand new password' })).body.data.column, 'current_password');
+    assert.equal((await change(token, { current_password: user.password })).body.data.column, 'password');
+
+    assert.equal((await change(undefined, { current_password: user.password, password: 'a brand new password' })).status, 401);
+    assert.equal((await http('GET', '/api/auth/me', { token })).status, 200, 'still signed in');
+    await login(user);
+  });
+});
+
+describe('cookie sessions (LocalStrategy)', () => {
+  const store = (user) => new Promise((resolve, reject) => {
+    passport.serializeUser(user, {}, (err, value) => (err ? reject(err) : resolve(value)));
+  });
+  const restore = (value) => new Promise((resolve, reject) => {
+    passport.deserializeUser(value, {}, (err, user) => (err ? reject(err) : resolve(user)));
+  });
+  const find = (email) => DB('users').where('email', email).first();
+
+  test('end with logout-all, a password reset or a password change', async () => {
+    const user = await register('cookie');
+    const session = await store(await find(user.email));
+    assert.deepEqual(Object.keys(session), ['id', 'tv'], 'nothing else about the user is stored');
+    assert.equal((await restore(session)).email, user.email);
+
+    await AuthService.invalidateSessions(session.id);
+    assert.equal(await restore(session), false);
+    assert.equal((await restore(await store(await find(user.email)))).email, user.email, 'a new login works');
+  });
+
+  test('sessions stored by 2.5.0 (a bare id) work until the token version changes', async () => {
+    const user = await register('legacycookie');
+    const { id } = await find(user.email);
+    assert.equal((await restore(id)).email, user.email);
+    await AuthService.invalidateSessions(id);
+    assert.equal(await restore(id), false);
+  });
+});
+
+describe('rate limits on the auth endpoints', () => {
   const limits = {};
 
   before(() => {
@@ -580,6 +663,16 @@ describe('rate limits on the public auth endpoints', () => {
     assert.equal((await http('POST', '/api/auth/refresh', { body: bad })).status, 401);
     assert.equal((await http('POST', '/api/auth/refresh', { body: bad })).status, 429);
     assert.equal((await http('POST', '/api/auth/refresh', { body: { refresh_token: token } })).status, 429, 'blocked for this IP until the window ends');
+  });
+
+  test('change-password: guessing the current password is limited', async () => {
+    const { token } = await login(MEMBER);
+    const body = { current_password: 'a guess', password: 'long enough' };
+    const statuses = [];
+    for (let i = 0; i < 3; i += 1) {
+      statuses.push((await http('POST', '/api/auth/change-password', { token, body })).status);
+    }
+    assert.deepEqual(statuses, [422, 422, 429]);
   });
 
   test('reset-password and verify-email: token guessing is limited', async () => {

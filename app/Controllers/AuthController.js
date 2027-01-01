@@ -49,6 +49,21 @@ class AuthController {
     return send(res, await AuthService.logoutAll(req.user));
   }
 
+  /**
+   * POST /api/auth/change-password (behind AuthMiddleware)  { current_password, password }
+   * -> 200 { status: true, message, data: a new token pair }; every other session ends
+   */
+  async changePassword(req, res) {
+    const { current_password: current, password } = req.body ?? {};
+    const result = await AuthService.changePassword(req.user, current, password);
+    if (result.status === false) return send(res, result);
+    return send(res, {
+      status: true,
+      message: 'Your password has been changed.',
+      data: await AuthService.issueTokens(result.data),
+    });
+  }
+
   /** GET /api/auth/me (behind AuthMiddleware) */
   async me(req, res) {
     return res.json({ status: true, data: req.user });

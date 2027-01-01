@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- **Cookie sessions end with a password reset, a password change and `logout-all`.** `LocalStrategy` stored only the
+  user id, so a browser that was signed in (or a stolen session cookie) stayed signed in after all three. Sessions now
+  carry `users.token_version`, like the access tokens. Sessions stored by 2.5.0 and older keep working until that
+  version changes.
+- **Dashboard starter:** changing the password signs out the user's other browsers and voids pending reset links, as
+  its message says; the current browser gets a new session.
+- `mysql2` 3.27.0 (SQL injection under `NO_BACKSLASH_ESCAPES`, GHSA-f763-mv98-7rv9) and `axios` 1.23.0
+  (GHSA-26pv-57r2-4g6r), plus `cross-spawn` and `minimatch` in the development dependencies. `npm audit` reports no
+  vulnerabilities.
+
+### Added
+
+- **`POST /api/auth/change-password`** `{ current_password, password }` for signed-in users: ends every session, voids
+  pending reset links and answers a new token pair, so the client that made the change stays signed in. Failed attempts
+  are rate limited (`AUTH_RATE_LIMIT_FAILED_MAX`). `AuthService.changePassword()` does the same for server-rendered
+  pages.
+- **`compose.yaml`:** `job-worker` and `scheduler` services next to `mail-worker` (`--profile workers`), and a
+  `stop_grace_period` longer than `SHUTDOWN_TIMEOUT`.
+
+### Changed
+
+- **README:** CI badge; "Upgrading from 1.x" is now "Upgrading"; sections for the password change and the Compose workers.
+  Fixed a stray row in the rate limiting settings, a cut-off production checklist item, a duplicate and missing entries
+  in the project structure and file tables, and package versions that were out of date (now badges).
+
 ## 2.5.0
 
 ### Added
